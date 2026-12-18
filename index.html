@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>nokia-6800 OS — Bare-Metal Rust Operating System Documentation</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="brand-title">nokia-6800 OS</span>
+        <span class="brand-sub">Bare-Metal DCT-4 Rust Firmware</span>
+      </div>
+      <nav>
+        <a href="#overview">1. Overview &amp; Design</a>
+        <a href="#boot">2. Boot &amp; Memory Maps</a>
+        <a href="#drivers">3. HAL &amp; MMIO Drivers</a>
+        <a href="#kernel">4. RTOS Kernel &amp; Dct4Fs</a>
+        <a href="#subsystems">5. UI, Java MIDP &amp; AT</a>
+        <a href="#apps">6. Built-In Applications</a>
+        <a href="#cicd">7. CI/CD &amp; Verification</a>
+      </nav>
+      <div class="sidebar-footer">
+        <a href="https://github.com/Mr-Kumar-Abhishek/nokia-6800" target="_blank" rel="noopener">GitHub Repository →</a>
+      </div>
+    </aside>
+
+    <main class="content">
+      <section id="overview" class="doc-section">
+        <div class="badges">
+          <span class="badge">#![no_std]</span>
+          <span class="badge">#![no_main]</span>
+          <span class="badge">Zero External Crates</span>
+          <span class="badge">Zero Heap</span>
+          <span class="badge">70,464 B / 5 MB Flash</span>
+        </div>
+        <h1>nokia-6800: Bare-Metal Rust Operating System</h1>
+        <p class="lead">
+          <code>nokia-6800</code> is a freestanding, zero-dependency Rust operating system kernel and
+          flashable firmware image built around the Nokia 6800 (DCT-4 Series 40) hardware
+          specifications: 128×128 4,096-color CSTN LCD with 90° auto-rotation, fold-out butterfly
+          QWERTY keyboard, 5 MB internal NOR flash, Stereo FM Radio, IrDA, Java MIDP 1.0 VM, and
+          1000 mAh BLC-2 battery management.
+        </p>
+        <div class="callout">
+          <strong>Design Principle:</strong> Static deterministic memory. All kernel structures,
+          128×128 RGB444 framebuffers, task control blocks, event rings, and <code>Dct4Fs</code>
+          tables live in fixed <code>.data</code>/<code>.bss</code> allocations bounded to 256 KB
+          SRAM and 5 MB internal NOR flash.
+        </div>
+      </section>
+
+      <section id="boot" class="doc-section">
+        <h2>2. Boot Sequence &amp; Memory Maps (<code>n6800-arch</code>)</h2>
+        <p>
+          <code>crates/n6800-arch</code> implements bare-metal startup assembly, exception vector
+          tables, volatile MMIO register wrappers (<code>ReadOnly&lt;T&gt;</code>,
+          <code>WriteOnly&lt;T&gt;</code>, <code>ReadWrite&lt;T&gt;</code>), and freestanding
+          <code>-nostdlib</code> C memory intrinsics (<code>memcpy</code>, <code>memmove</code>,
+          <code>memset</code>, <code>memcmp</code>, <code>bcmp</code>).
+        </p>
+        <ol class="flow-list">
+          <li><strong>Mask Interrupts:</strong> Disable IRQ/FIQ (<code>msr daifset, #0xf</code> on AArch64; CPSR <code>0xC0</code> on ARM7TDMI).</li>
+          <li><strong>Stack Init:</strong> Set <code>sp</code> to <code>__stack_top</code> (16 KB stack).</li>
+          <li><strong>Relocate <code>.data</code> &amp; Zero <code>.bss</code>:</strong> Copy <code>__data_load</code> to SRAM and zero <code>__bss_start..__bss_end</code>.</li>
+          <li><strong>Install Vectors:</strong> Configure 2 KB-aligned <code>VBAR_EL1</code> or DCT-4 ARMv4T 8-vector table.</li>
+          <li><strong>Kernel Entry:</strong> Branch to <code>#[no_mangle] pub extern "C" fn kernel_main() -&gt; !</code>.</li>
+        </ol>
+        <div class="grid-2">
+          <div class="card">
+            <h4>AArch64 Linker Map (<code>linker/aarch64.ld</code>)</h4>
+            <table>
+              <thead><tr><th>Region</th><th>Origin</th><th>Length</th><th>Sections</th></tr></thead>
+              <tbody>
+                <tr><td><code>FLASH (rx)</code></td><td><code>0x40000000</code></td><td><code>5M</code></td><td><code>.text.boot</code>, <code>.text</code>, <code>.rodata</code></td></tr>
+                <tr><td><code>SRAM (rwx)</code></td><td><code>0x40500000</code></td><td><code>256K</code></td><td><code>.data</code>, <code>.bss</code>, <code>.stack</code> (16K)</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="card">
+            <h4>Nokia DCT-4 UPP8M (<code>linker/armv4t_dct4.ld</code>)</h4>
+            <table>
+              <thead><tr><th>Region</th><th>Origin</th><th>Length</th><th>Sections</th></tr></thead>
+              <tbody>
+                <tr><td><code>FLASH (rx)</code></td><td><code>0x01000000</code></td><td><code>5M</code></td><td><code>.vectors</code>, <code>.text.boot</code>, <code>.text</code>, <code>.rodata</code></td></tr>
+                <tr><td><code>SRAM (rwx)</code></td><td><code>0x00000000</code></td><td><code>256K</code></td><td><code>.data</code>, <code>.bss</code>, <code>.stack</code> (16K)</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="drivers" class="doc-section">
+        <h2>3. HAL &amp; MMIO Peripheral Map (<code>n6800-drivers</code>)</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Peripheral</th><th>MMIO Base</th><th>Driver</th><th>Hardware Capabilities</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>CSTN 128×128 LCD</td><td><code>0x4800_0000</code></td><td><code>Cstn128Controller</code></td><td>128×128 12-bit <code>Rgb444</code> (4,096 colors), <code>Landscape90</code> rotation, <code>FontScale</code>, brightness <code>0..=15</code></td></tr>
+              <tr><td>Keypad &amp; Hinge</td><td><code>0x4800_1000</code> / <code>0x4800_1800</code></td><td><code>QwertyHingeDriver</code></td><td>12-key numeric + 4-way scroll + fold-out butterfly QWERTY <code>Key::Char(u8)</code> + hinge hall-sensor</td></tr>
+              <tr><td>5 MB NOR Flash</td><td><code>0x4800_2000</code></td><td><code>NorFlashMmio</code></td><td>5 MB internal flash (1,280 × 4 KB sectors); no card slot</td></tr>
+              <tr><td>GSM / Mini-SIM</td><td><code>0x4800_3000</code> / <code>0x4800_4000</code></td><td><code>GsmModem</code></td><td>2G GSM 900/1800 &amp; 850/1900, GPRS Class 4, ISO-7816 Mini-SIM</td></tr>
+              <tr><td>Audio Synth</td><td><code>0x4800_5000</code></td><td><code>PolyphonicSynth</code></td><td>4-voice polyphonic + mono ringtones, loudspeaker, vibration motor</td></tr>
+              <tr><td>Stereo FM Radio</td><td><code>0x4800_5800</code></td><td><code>FmRadioDriver</code></td><td>87.5–108.0 MHz (100 kHz steps), 20 presets, Pop-Port headset antenna check</td></tr>
+              <tr><td>Pop-Port</td><td><code>0x4800_6000</code></td><td><code>PopPortDriver</code></td><td>Wired headset / data cable detection + AT serial FIFO</td></tr>
+              <tr><td>IrDA SIR</td><td><code>0x4800_6800</code></td><td><code>IrdaTransceiver</code></td><td>Infrared SIR TX/RX + vCard/note frame pack/unpack</td></tr>
+              <tr><td>BLC-2 PMU</td><td><code>0x4800_7000</code></td><td><code>PmuDriver</code> / <code>BatteryBlc2</code></td><td>1000 mAh Li-Ion ADC &amp; discharge model (360 h standby / 7 h talk)</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="kernel" class="doc-section">
+        <h2>4. RTOS Microkernel &amp; <code>Dct4Fs</code> (<code>n6800-kernel</code>)</h2>
+        <div class="grid-2">
+          <div class="card">
+            <h3>Microkernel Primitives</h3>
+            <ul>
+              <li><strong>Cooperative Scheduler (<code>task.rs</code>):</strong> 16 task slots with <code>Critical</code>, <code>Normal</code>, and <code>Background</code> priorities.</li>
+              <li><strong>Event Ring (<code>irq.rs</code>):</strong> Lock-free <code>EventQueue&lt;32&gt;</code> handling <code>Key</code>, <code>HingeChanged</code>, <code>PopPortChanged</code>, <code>Tick</code>, <code>IncomingCall</code>, <code>IncomingMessage</code>, <code>IrdaRx</code>, and <code>AlarmFired</code>.</li>
+              <li><strong>Timer &amp; Stopwatch (<code>timer.rs</code>):</strong> 1 kHz <code>SysTimer</code>, calendar <code>ClockTime</code>, alarm, and 4-lap <code>Stopwatch</code>.</li>
+              <li><strong>Memory Budget (<code>mem.rs</code>):</strong> Enforces 5 MB flash and 256 KB SRAM limits.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3><code>Dct4Fs</code> 5 MB Flash Store</h3>
+            <p>
+              Persists to upper internal NOR flash at offset <code>0x400000</code> with magic
+              header <code>b"N680"</code> and CRC32 verification:
+            </p>
+            <ul>
+              <li><strong>Phonebook:</strong> <code>300</code> contact entries</li>
+              <li><strong>Call Register:</strong> Ring buffers for <code>10</code> dialed, <code>10</code> received, <code>10</code> missed calls</li>
+              <li><strong>Messaging:</strong> <code>24</code> slots supporting <code>SMS</code>, <code>MMS</code>, and <code>Email</code></li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section id="subsystems" class="doc-section">
+        <h2>5. UI Schemes, Java MIDP 1.0 &amp; AT Protocol (<code>n6800-os</code>)</h2>
+        <div class="grid-2">
+          <div class="card">
+            <h3>Series 40 UI &amp; Java MIDP 1.0 VM</h3>
+            <ul>
+              <li><strong>8 Color Schemes (<code>ui.rs</code>):</strong> <code>Blue</code>, <code>Green</code>, <code>Red</code>, <code>Purple</code>, <code>Amber</code>, <code>Teal</code>, <code>Mono</code>, and <code>Midnight</code>.</li>
+              <li><strong>Java MIDP 1.0 (<code>j2me.rs</code>):</strong> Stack bytecode VM (<code>Push</code>, <code>Add</code>, <code>Sub</code>, <code>Mul</code>, <code>DrawPixel</code>, <code>Halt</code>) running built-in <em>Bounce</em> and <em>Triple Pop</em> MIDlets.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>Pop-Port AT Command Parser (<code>at.rs</code>)</h3>
+            <table>
+              <thead><tr><th>Command</th><th>Response</th></tr></thead>
+              <tbody>
+                <tr><td><code>ATI</code></td><td><code>Nokia 6800 (DCT-4 Rust OS)</code></td></tr>
+                <tr><td><code>AT+CGMI</code> / <code>AT+CGMM</code></td><td><code>Nokia</code> / <code>6800</code></td></tr>
+                <tr><td><code>AT+CPBR=?</code></td><td><code>+CPBR: (1-300),16,16</code></td></tr>
+                <tr><td><code>AT+CBC</code> / <code>AT+CSQ</code></td><td>BLC-2 battery % / GSM RSSI</td></tr>
+                <tr><td><code>AT+CGCLASS?</code></td><td><code>+CGCLASS: "B" (GPRS Class 4)</code></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="apps" class="doc-section">
+        <h2>6. Built-In Applications</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Module</th><th>Features</th></tr></thead>
+            <tbody>
+              <tr><td><code>apps/idle.rs</code></td><td>Standby screen with wallpaper gradient, GSM band, dynamic-scale clock, and Portrait/QWERTY indicator</td></tr>
+              <tr><td><code>apps/messaging.rs</code></td><td>SMS, MMS, and Email (POP3) composer with direct butterfly QWERTY <code>Key::Char</code> input</td></tr>
+              <tr><td><code>apps/phone.rs</code> &amp; <code>phonebook.rs</code></td><td>Dialer, 10/10/10 Call Register, and 300-entry Phonebook</td></tr>
+              <tr><td><code>apps/fm_app.rs</code> &amp; <code>irda_app.rs</code></td><td>Stereo FM Radio tuner (Pop-Port headset antenna) and IrDA SIR beam toggle</td></tr>
+              <tr><td><code>apps/organizer.rs</code></td><td>Calendar, Stopwatch, Temperature (°C→°F), Currency (USD→EUR), and Measure (km→mi) converters</td></tr>
+              <tr><td><code>apps/java_app.rs</code> &amp; <code>wap.rs</code></td><td>Java MIDP 1.0 MIDlet launcher (<em>Bounce</em>, <em>Triple Pop</em>) and WAP 1.2.1 browser</td></tr>
+              <tr><td><code>apps/settings.rs</code></td><td>8 Color Schemes, Normal/Large dynamic font toggle, Loudspeaker toggle, and 5 MB/1000 mAh status</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="cicd" class="doc-section">
+        <h2>7. CI/CD &amp; Verification</h2>
+        <pre><code># Run all 19 unit tests across n6800-arch, n6800-drivers, n6800-kernel, n6800-os
+make test
+
+# Build freestanding ELF + raw binary and enforce 5 MB (5,242,880 B) flash limit
+make size
+# -> Firmware image: target/release/n6800-os.bin (70464 / 5242880 bytes)
+
+# Inspect static ELF headers (Entry: 0x40000000)
+readelf -h -l -S target/release/n6800-os</code></pre>
+      </section>
+    </main>
+  </div>
+</body>
+</html>
