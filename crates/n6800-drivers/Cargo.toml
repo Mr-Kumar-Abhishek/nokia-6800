@@ -1,0 +1,12 @@
+[package]
+name = "n6800-drivers"
+version = "0.1.0"
+edition = "2021"
+description = "Hardware drivers and Nokia 6800 specification constants"
+
+[lib]
+name = "n6800_drivers"
+path = "src/lib.rs"
+
+[dependencies]
+n6800-arch = { path = "../n6800-arch" }

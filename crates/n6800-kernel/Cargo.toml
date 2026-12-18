@@ -1,0 +1,12 @@
+[package]
+name = "n6800-kernel"
+version = "0.1.0"
+edition = "2021"
+description = "Freestanding RTOS microkernel, stopwatch timer, event ring, and 5MB DCT-4 flash filesystem for Nokia 6800"
+
+[lib]
+name = "n6800_kernel"
+path = "src/lib.rs"
+
+[dependencies]
+n6800-drivers = { path = "../n6800-drivers" }

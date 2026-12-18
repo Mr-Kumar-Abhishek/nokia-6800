@@ -1,0 +1,19 @@
+[package]
+name = "n6800-os"
+version = "0.1.0"
+edition = "2021"
+description = "Freestanding #![no_std] #![no_main] operating system firmware for the Nokia 6800"
+
+[lib]
+name = "n6800_os"
+path = "src/lib.rs"
+
+[[bin]]
+name = "n6800-os"
+path = "src/main.rs"
+test = false
+
+[dependencies]
+n6800-arch = { path = "../n6800-arch" }
+n6800-drivers = { path = "../n6800-drivers" }
+n6800-kernel = { path = "../n6800-kernel" }

@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: TDD Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run workspace unit tests
+        run: cargo test --lib --workspace
+
+  firmware-aarch64:
+    name: Bare-Metal Firmware (aarch64-unknown-none)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-none
+          components: llvm-tools
+      - name: Build freestanding AArch64 ELF
+        run: cargo build --release --target aarch64-unknown-none -p n6800-os
+      - name: Convert to raw binary and enforce 5 MB flash limit
+        run: |
+          OBJCOPY="$(find "$(rustc --print sysroot)" -name llvm-objcopy | head -n 1)"
+          "$OBJCOPY" -O binary target/aarch64-unknown-none/release/n6800-os target/aarch64-unknown-none/release/n6800-os.bin
+          SZ=$(wc -c < target/aarch64-unknown-none/release/n6800-os.bin)
+          echo "AArch64 firmware: $SZ / 5242880 bytes"
+          test "$SZ" -le 5242880
+      - uses: actions/upload-artifact@v4
+        with:
+          name: n6800-os-aarch64
+          path: |
+            target/aarch64-unknown-none/release/n6800-os
+            target/aarch64-unknown-none/release/n6800-os.bin
+
+  firmware-dct4-armv4t:
+    name: Nokia DCT-4 Firmware (armv4t-none-eabi)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rust-src, llvm-tools
+      - name: Build freestanding DCT-4 ARMv4T ELF
+        run: cargo build --release -Z build-std=core --target armv4t-none-eabi -p n6800-os
+      - name: Convert to raw binary and enforce 5 MB flash limit
+        run: |
+          OBJCOPY="$(find "$(rustc --print sysroot)" -name llvm-objcopy | head -n 1)"
+          "$OBJCOPY" -O binary target/armv4t-none-eabi/release/n6800-os target/armv4t-none-eabi/release/n6800-os.bin
+          SZ=$(wc -c < target/armv4t-none-eabi/release/n6800-os.bin)
+          echo "DCT-4 ARMv4T firmware: $SZ / 5242880 bytes"
+          test "$SZ" -le 5242880
+      - uses: actions/upload-artifact@v4
+        with:
+          name: n6800-os-dct4-armv4t
+          path: |
+            target/armv4t-none-eabi/release/n6800-os
+            target/armv4t-none-eabi/release/n6800-os.bin

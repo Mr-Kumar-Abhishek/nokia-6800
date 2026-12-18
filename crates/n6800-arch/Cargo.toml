@@ -1,0 +1,9 @@
+[package]
+name = "n6800-arch"
+version = "0.1.0"
+edition = "2021"
+description = "Bare-metal CPU boot, exception vectors, MMIO, and nostdlib intrinsics for Nokia 6800 OS"
+
+[lib]
+name = "n6800_arch"
+path = "src/lib.rs"
