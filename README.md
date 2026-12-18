@@ -1,5 +1,7 @@
 # Nokia 6800 Bare-Metal Rust OS (`nokia-6800`)
 
+**Project Page:** [https://mr-kumar-abhishek.github.io/nokia-6800/](https://mr-kumar-abhishek.github.io/nokia-6800/)
+
 A freestanding `#![no_std]` `#![no_main]` operating system kernel and firmware image written in Rust (zero external crates) modeled on the **Nokia 6800** specifications from [`https://devicebeast.com/phones/6800`](https://devicebeast.com/phones/6800).
 
 ## Target Specifications
